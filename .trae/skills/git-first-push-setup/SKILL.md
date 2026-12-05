@@ -1,6 +1,6 @@
 ---
 name: git-first-push-setup
-description: Bootstrap a project that was never under version control — install git, configure identity, init the repo, make the first commit, add a GitHub remote, handle the initial README conflict via rebase, and push. Use when the user asks to commit and push a project for the first time, set up a remote, or install git on Windows. Do not use for routine commits or day-to-day push of an already-configured repo.
+description: Bootstrap a project that was never under version control — install git, configure identity, init the repo, make the first commit, add a GitHub remote, handle the initial README conflict via rebase, and push. Also covers network-reset emergency fallback via SSH over 443. Use when the user asks to commit and push a project for the first time, set up a remote, install git on Windows, or push fails with Connection was reset / Empty reply from server. Do not use for routine commits or day-to-day push of an already-configured repo.
 ---
 
 # Git First-Push Setup (Windows + GitHub)
@@ -25,6 +25,7 @@ Do **not** trigger for:
 4. **Split into atomic steps.** Never chain `add && commit && push` in one tool call — if one fails you lose the recovery path.
 5. **Verify with git facts, not exit codes.** After commit, read `.git/refs/heads/<branch>` and `git log --oneline -1`. After push, read `git ls-remote origin main`.
 6. **Don't create extra files** like `commit_msg.txt`. Use `git commit -m "..."` or `-F -` via heredoc.
+7. **Network reset is not a retry problem.** If push fails with `Connection was reset` / `Empty reply from server` / `Could not connect`, do NOT hit retry. Stop, diagnose the proxy/network state, and move to SSH over 443 (Step 6.5) instead of banging HTTPS.
 
 ## Atomic procedure
 
@@ -152,6 +153,72 @@ git --no-pager branch -vv
 Default to option 1. After rebase succeeds, re-run `git push -u origin main`.
 
 **C. 401 / Authentication failed** — Windows popup likely got dismissed. Ask the user to generate a PAT with `repo` scope at https://github.com/settings/tokens and re-run push. The credential popup will appear on retry.
+
+**D. Network reset (`Connection was reset` / `Empty reply from server` / `Could not connect to server`)** — This is not an auth problem. TCP connects but TLS gets cut mid-handshake, which is the classic signature of SNI-based interception (user is in China pushing raw HTTPS to github.com). Do NOT retry. Move to Step 6.5.
+
+### Step 6.5 — Emergency fallback: SSH over 443
+
+GitHub officially exposes SSH on port 443 at `ssh.github.com`, which is far less likely to be intercepted than HTTPS on 443 because the traffic is SSH binary, not TLS with a visible `github.com` SNI.
+
+**Diagnose before switching** (one shot, not looped):
+
+```powershell
+# Confirm git has no proxy configured and Windows system proxy is off
+git config --global --get http.proxy
+git config --global --get https.proxy
+$env:HTTP_PROXY; $env:HTTPS_PROXY
+Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings" | Select-Object ProxyEnable, ProxyServer
+# Confirm TCP 443 still opens (means the block is TLS-layer, not network-layer)
+Test-NetConnection -ComputerName github.com -Port 443 -InformationLevel Quiet
+```
+
+If TCP = True but TLS push = reset → this is the SSH-over-443 case.
+
+**Generate ed25519 key** (no passphrase — otherwise every push prompts):
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.ssh" | Out-Null
+ssh-keygen -t ed25519 -C "<github-username>@github" -f "$env:USERPROFILE\.ssh\id_ed25519" -N '""'
+Get-Content "$env:USERPROFILE\.ssh\id_ed25519.pub"
+```
+
+**Write `~/.ssh/config` to force GitHub SSH over 443:**
+
+```
+Host github.com
+  HostName ssh.github.com
+  Port 443
+  User git
+  IdentityFile ~/.ssh/id_ed25519
+  StrictHostKeyChecking accept-new
+```
+
+**Hand the public key to the user** — they must paste it at https://github.com/settings/ssh/new. The agent cannot bind the key to the account. Wait for "好了" confirmation.
+
+**Verify auth:**
+
+```powershell
+ssh -T -o StrictHostKeyChecking=accept-new git@github.com
+# Expected: "Hi <username>! You've successfully authenticated, but GitHub does not provide shell access."
+# exit code 1 is NORMAL — GitHub refuses shell by design.
+```
+
+**Switch the remote from HTTPS to SSH:**
+
+```powershell
+git remote set-url origin git@github.com:<user>/<repo>.git
+git --no-pager remote -v   # confirm both fetch and push URLs are now git@github.com:...
+git push origin main
+```
+
+Sandbox may print `hostfile_replace_entries: Permission denied` warnings when writing `~/.ssh/known_hosts`. This is harmless — push still succeeds.
+
+**Fact-check after SSH push:**
+
+```powershell
+git --no-pager ls-remote origin main   # must equal local HEAD hash
+git --no-pager branch -vv             # must show [origin/main] tracking
+```
 
 ### Step 7 — Final report
 
