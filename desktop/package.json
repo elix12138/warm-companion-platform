@@ -1,0 +1,13 @@
+{
+  "name": "warm-companion-desktop",
+  "version": "0.1.0",
+  "description": "暖伴平台 Electron 轻量桌面壳",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0"
+  }
+}

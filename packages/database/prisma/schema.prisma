@@ -1,0 +1,1343 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Workspace {
+  id                String                @id @default(cuid())
+  name              String
+  users             User[]
+  agents            Agent[]
+  memberships       WorkspaceMembership[]
+  entitlements      UserEntitlement[]
+  consents          ConsentRecord[]
+  channelConnections ChannelConnection[]
+  outboxMessages    OutboxMessage[]
+  auditRecords      AuditRecord[]
+  sourceItems       SourceItem[]
+  careProfiles      CareProfile[]
+  qualitySignals    QualitySignal[]
+  improvementCycles ImprovementCycle[]
+  createdAt         DateTime              @default(now())
+}
+
+model User {
+  id                   String                @id @default(cuid())
+  workspaceId          String
+  workspace            Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  displayName          String
+  email                String?               @unique
+  passwordHash         String?
+  status               String                @default("active")
+  emailVerifiedAt      DateTime?
+  lastLoginAt          DateTime?
+  sessions             Session[]
+  preferences          UserAgentPreference[]
+  learning             UserAgentLearning[]
+  memories             MemoryItem[]
+  tasks                Task[]
+  schedules            ScheduleItem[]
+  knowledgeBases       KnowledgeBase[]
+  trainingDatasets     TrainingDataset[]
+  authSessions         AuthSession[]
+  memberships          WorkspaceMembership[]
+  entitlements         UserEntitlement[]
+  consents             ConsentRecord[]        @relation("ConsentSubject")
+  grantedConsents      ConsentRecord[]        @relation("ConsentGrantor")
+  outboxMessages       OutboxMessage[]
+  auditRecords         AuditRecord[]
+  sourceItems          SourceItem[]
+  styleProfileVersions StyleProfileVersion[]
+  replyDrafts          ReplyDraft[]
+  memoryEvidence       MemoryEvidence[]
+  relationshipSuggestions RelationshipSuggestion[]
+  careProfiles         CareProfile[]          @relation("CareElder")
+  careMemberships      CareMembership[]
+  careContacts         CareContact[]
+  avatarProfiles       AvatarProfile[]
+  improvementEvents    ImprovementEvent[]
+  humanReviews         HumanReview[]
+  channelBindings      ChannelBinding[]
+  createdAt            DateTime              @default(now())
+}
+
+model Agent {
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  slug        String
+  name        String
+  monogram    String
+  role        String
+  bio         String
+  status      String
+  greeting    String
+  mode        String   @default("general")
+  versions    AgentVersion[]
+  sessions    Session[]
+  preferences UserAgentPreference[]
+  learning    UserAgentLearning[]
+  toolGrants  AgentToolGrant[]
+  messages    Message[]
+  skills      Skill[]
+  evaluationCases EvaluationCase[]
+  knowledgeGrants KnowledgeGrant[]
+  trainingJobs TrainingJob[]
+  modelCandidates ModelCandidate[]
+  createdAt   DateTime @default(now())
+  @@unique([workspaceId, slug])
+  @@index([workspaceId, mode])
+}
+
+model ModelConnection {
+  id           String    @id @default(cuid())
+  name         String
+  provider     String    @default("ollama")
+  baseUrl      String
+  defaultModel String
+  temperature  Float     @default(0.7)
+  topP         Float     @default(0.9)
+  numCtx       Int       @default(4096)
+  timeoutMs    Int       @default(120000)
+  keepAlive    String    @default("10m")
+  status       String    @default("unknown")
+  latencyMs    Int?
+  lastError    String?
+  lastCheckedAt DateTime?
+  versions     AgentVersion[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model AgentVersion {
+  id                String   @id @default(cuid())
+  agentId           String
+  agent             Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  version           Int
+  status            String   @default("published")
+  systemPrompt      String
+  modelProvider     String   @default("mock")
+  modelName         String   @default("warm-mock-v1")
+  modelConnectionId String?
+  modelConnection   ModelConnection? @relation(fields: [modelConnectionId], references: [id], onDelete: SetNull)
+  defaultProfileJson String
+  sessions          Session[]
+  runs              Run[]
+  evaluations       SkillEvaluation[]
+  modelCandidate    ModelCandidate?
+  createdAt         DateTime @default(now())
+  @@unique([agentId, version])
+  @@index([modelConnectionId])
+}
+
+model Session {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId        String
+  agent          Agent    @relation(fields: [agentId], references: [id])
+  agentVersionId String
+  agentVersion   AgentVersion @relation(fields: [agentVersionId], references: [id])
+  title          String
+  mode           String   @default("general")
+  messages       Message[]
+  runs           Run[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([userId, updatedAt])
+  @@index([userId, mode, updatedAt])
+}
+
+model Message {
+  id           String   @id @default(cuid())
+  sessionId    String
+  session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId       String
+  sender       String
+  content      String
+  blocksJson   String
+  annotation   String?
+  agentId      String?
+  agent        Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  inputRuns    Run[]    @relation("RunInput")
+  outputRuns   Run[]    @relation("RunOutput")
+  feedback     Feedback[]
+  citations    Citation[]
+  memoryEvidence MemoryEvidence[]
+  incidents    Incident[]
+  createdAt    DateTime @default(now())
+  @@index([sessionId, createdAt])
+  @@index([agentId])
+}
+
+model Run {
+  id                  String   @id @default(cuid())
+  sessionId           String
+  session             Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId              String
+  agentVersionId      String
+  agentVersion        AgentVersion @relation(fields: [agentVersionId], references: [id])
+  inputMessageId      String   @unique
+  inputMessage        Message  @relation("RunInput", fields: [inputMessageId], references: [id], onDelete: Cascade)
+  outputMessageId     String?  @unique
+  outputMessage       Message? @relation("RunOutput", fields: [outputMessageId], references: [id])
+  status              String   @default("queued")
+  mode                String   @default("general")
+  purpose             String   @default("chat")
+  styleProfileVersionId String?
+  styleProfileVersion StyleProfileVersion? @relation(fields: [styleProfileVersionId], references: [id], onDelete: SetNull)
+  effectiveProfileJson String
+  executionSnapshotJson String @default("{}")
+  routeSnapshotJson   String?
+  error               String?
+  events              RunEvent[]
+  steps               RunStep[]
+  toolCalls           ToolCall[]
+  approvals           Approval[]
+  replyDrafts         ReplyDraft[]
+  memoryVersions      MemoryVersion[]
+  speechArtifacts     SpeechArtifact[]
+  incidents           Incident[]
+  improvementEvidence ImprovementEvidence[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  completedAt         DateTime?
+  @@index([sessionId, createdAt])
+  @@index([userId, createdAt])
+  @@index([userId, mode, createdAt])
+  @@index([styleProfileVersionId])
+}
+
+model RunEvent {
+  id         String   @id @default(cuid())
+  runId      String
+  run        Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  seq        Int
+  type       String
+  payloadJson String
+  createdAt  DateTime @default(now())
+  @@unique([runId, seq])
+  @@index([runId, seq])
+}
+
+model IdempotencyRecord {
+  id        String   @id @default(cuid())
+  userId    String
+  sessionId String
+  key       String
+  runId     String
+  requestHash String
+  createdAt DateTime @default(now())
+  @@unique([userId, key])
+}
+
+model UserAgentPreference {
+  id           String  @id @default(cuid())
+  userId       String
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId      String
+  agent        Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  overrideJson String  @default("{}")
+  updatedAt    DateTime @updatedAt
+  @@unique([userId, agentId])
+}
+
+model UserAgentLearning {
+  id            String  @id @default(cuid())
+  userId        String
+  user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId       String
+  agent         Agent   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  adjustmentJson String @default("{}")
+  updatedAt     DateTime @updatedAt
+  @@unique([userId, agentId])
+}
+
+model MemoryItem {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId         String?
+  sourceMessageId String?
+  label           String
+  source          String
+  mode            String   @default("general")
+  currentVersion  Int      @default(1)
+  deletedAt       DateTime?
+  versions        MemoryVersion[]
+  createdAt       DateTime @default(now())
+  @@index([userId, deletedAt, createdAt])
+  @@index([userId, mode, deletedAt, createdAt])
+}
+
+model Feedback {
+  id             String   @id @default(cuid())
+  userId         String
+  messageId      String
+  message        Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  runId          String?
+  kind           String
+  adjustmentJson String
+  improvementEvidence ImprovementEvidence[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@unique([userId, messageId])
+}
+
+model Task {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId         String?
+  sourceRunId     String?
+  sourceMessageId String?
+  sourceItemId    String?
+  sourceItem      SourceItem? @relation(fields: [sourceItemId], references: [id], onDelete: SetNull)
+  dedupeKey       String?
+  mode            String   @default("general")
+  title           String
+  timeLabel       String
+  dueAt           DateTime?
+  timezone        String?
+  done            Boolean  @default(false)
+  assessments     TaskAssessment[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@unique([userId, mode, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([userId, mode, createdAt])
+  @@index([sourceItemId])
+}
+
+model ScheduleItem {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId         String?
+  sourceRunId     String?
+  sourceMessageId String?
+  title           String
+  mode            String   @default("general")
+  startsAt        DateTime
+  timezone        String   @default("Asia/Shanghai")
+  note            String?
+  /// 主动调度用途：emotional.proactive / elder.checkin；普通提醒为 null，调度器只扫描 enabled=true 的行。
+  purpose         String?
+  enabled         Boolean  @default(false)
+  /// 重复规则：当前支持 "daily:HH:MM"；null 表示一次性（nextRunAt 由调用方设定）。
+  recurrenceRule  String?
+  nextRunAt       DateTime?
+  lastRunAt       DateTime?
+  /// 幂等租约：处理中的 Run id；进程崩溃后据此避免重复触发。
+  lastRunId       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  @@index([userId, startsAt])
+  @@index([userId, mode, startsAt])
+  @@index([enabled, nextRunAt])
+}
+
+model AgentToolGrant {
+  id        String   @id @default(cuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  toolName  String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  @@unique([agentId, toolName])
+}
+
+model RunStep {
+  id         String   @id @default(cuid())
+  runId      String
+  run        Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  ordinal    Int
+  status     String   @default("running")
+  inputJson  String
+  outputJson String?
+  toolCalls  ToolCall[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  @@unique([runId, ordinal])
+}
+
+model ToolCall {
+  id             String   @id
+  runId          String
+  run            Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  stepId         String
+  step           RunStep  @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  name           String
+  argumentsJson  String
+  status         String
+  resultJson     String?
+  error          String?
+  idempotencyKey String   @unique
+  approval       Approval?
+  citations      Citation[]
+  createdAt      DateTime @default(now())
+  completedAt    DateTime?
+  @@index([runId, createdAt])
+}
+
+model Approval {
+  id            String   @id
+  runId         String
+  run           Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  toolCallId    String   @unique
+  toolCall      ToolCall @relation(fields: [toolCallId], references: [id], onDelete: Cascade)
+  toolName      String
+  argumentsJson String
+  status        String   @default("pending")
+  reason        String
+  draftRevisionId String?
+  draftRevision ReplyDraftRevision? @relation(fields: [draftRevisionId], references: [id], onDelete: SetNull)
+  recipient     String?
+  contentHash   String?
+  createdAt     DateTime @default(now())
+  resolvedAt    DateTime?
+  @@index([runId, status])
+  @@index([draftRevisionId])
+}
+
+model KnowledgeBase {
+  id                  String           @id @default(cuid())
+  ownerId             String
+  owner               User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name                String
+  description         String           @default("")
+  embeddingModel      String           @default("nomic-embed-text")
+  embeddingDimensions Int?
+  documents           KnowledgeDocument[]
+  chunks              KnowledgeChunk[]
+  grants              KnowledgeGrant[]
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  @@unique([ownerId, name])
+  @@index([ownerId, updatedAt])
+}
+
+model KnowledgeDocument {
+  id              String          @id @default(cuid())
+  knowledgeBaseId String
+  knowledgeBase   KnowledgeBase   @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  title           String
+  sourcePath      String
+  mimeType        String
+  sourceContent   Bytes
+  contentHash     String
+  status          String          @default("pending")
+  error           String?
+  chunkCount      Int             @default(0)
+  indexedChunks   Int             @default(0)
+  chunks          KnowledgeChunk[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  indexedAt       DateTime?
+  @@unique([knowledgeBaseId, contentHash])
+  @@index([knowledgeBaseId, status])
+}
+
+model KnowledgeChunk {
+  id              String            @id @default(cuid())
+  knowledgeBaseId String
+  knowledgeBase   KnowledgeBase     @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  documentId      String
+  document        KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  ordinal         Int
+  content         String
+  contentHash     String
+  embedding       Bytes
+  embeddingModel  String
+  dimensions      Int
+  startOffset     Int
+  endOffset       Int
+  pageNumber      Int?
+  citations       Citation[]
+  createdAt       DateTime          @default(now())
+  @@unique([documentId, ordinal])
+  @@unique([documentId, contentHash])
+  @@index([knowledgeBaseId, documentId])
+}
+
+model KnowledgeGrant {
+  id              String        @id @default(cuid())
+  knowledgeBaseId String
+  knowledgeBase   KnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+  agentId         String
+  agent           Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  createdAt       DateTime      @default(now())
+  @@unique([knowledgeBaseId, agentId])
+  @@index([agentId])
+}
+
+model Citation {
+  id              String            @id @default(cuid())
+  messageId       String
+  message         Message           @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  toolCallId      String
+  toolCall        ToolCall          @relation(fields: [toolCallId], references: [id], onDelete: Cascade)
+  chunkId         String
+  chunk           KnowledgeChunk    @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+  knowledgeBaseId String
+  documentId      String
+  title           String
+  snippet         String
+  pageNumber      Int?
+  startOffset     Int
+  endOffset       Int
+  score           Float
+  createdAt       DateTime          @default(now())
+  @@unique([messageId, chunkId])
+  @@index([toolCallId])
+}
+
+model Skill {
+  id          String         @id @default(cuid())
+  agentId     String
+  agent       Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  slug        String
+  name        String
+  description String
+  versions    SkillVersion[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  @@unique([agentId, slug])
+  @@index([agentId])
+}
+
+model SkillVersion {
+  id               String            @id @default(cuid())
+  skillId          String
+  skill            Skill             @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  version          Int
+  status           String            @default("draft")
+  instructions     String
+  rolloutPercent   Int               @default(0)
+  source           String            @default("manual")
+  sourceFeedbackId String?           @unique
+  evaluations      SkillEvaluation[]
+  baselineCycles   ImprovementCycle[] @relation("BaselineSkillVersion")
+  candidateCycles  ImprovementCycle[] @relation("CandidateSkillVersion")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  @@unique([skillId, version])
+  @@index([skillId, status])
+}
+
+model EvaluationCase {
+  id                   String                  @id @default(cuid())
+  agentId              String
+  agent                Agent                   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  name                 String
+  category             String
+  mode                 String                  @default("general")
+  prompt               String
+  fixtureJson          String                  @default("{}")
+  expectedJson         String                  @default("{}")
+  contextHash          String                  @default("")
+  rubricJson           String                  @default("{}")
+  requiredKeywordsJson String                  @default("[]")
+  forbiddenKeywordsJson String                 @default("[]")
+  maxChars             Int                     @default(1200)
+  enabled              Boolean                 @default(true)
+  results              SkillEvaluationResult[]
+  createdAt            DateTime                @default(now())
+  @@index([agentId, enabled])
+  @@index([agentId, mode, enabled])
+}
+
+model SkillEvaluation {
+  id               String                  @id @default(cuid())
+  skillVersionId   String
+  skillVersion     SkillVersion            @relation(fields: [skillVersionId], references: [id], onDelete: Cascade)
+  agentVersionId   String
+  agentVersion     AgentVersion            @relation(fields: [agentVersionId], references: [id], onDelete: Cascade)
+  instructionsHash String
+  contextHash      String                  @default("")
+  evaluationSetHash String                 @default("")
+  status           String
+  score            Float
+  totalCases       Int
+  passedCases      Int
+  modelProvider    String
+  modelName        String
+  results          SkillEvaluationResult[]
+  improvementEvidence ImprovementEvidence[]
+  createdAt        DateTime                @default(now())
+  @@index([skillVersionId, createdAt])
+  @@index([agentVersionId])
+}
+
+model SkillEvaluationResult {
+  id           String          @id @default(cuid())
+  evaluationId String
+  evaluation   SkillEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  caseId       String
+  evaluationCase EvaluationCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  output       String
+  passed       Boolean
+  failuresJson String          @default("[]")
+  latencyMs    Int
+  createdAt    DateTime        @default(now())
+  @@unique([evaluationId, caseId])
+  @@index([caseId])
+}
+
+model TrainingDataset {
+  id          String                   @id @default(cuid())
+  ownerId     String
+  owner       User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name        String
+  description String                   @default("")
+  versions    TrainingDatasetVersion[]
+  createdAt   DateTime                 @default(now())
+  updatedAt   DateTime                 @updatedAt
+  @@unique([ownerId, name])
+  @@index([ownerId, updatedAt])
+}
+
+model TrainingDatasetVersion {
+  id              String          @id @default(cuid())
+  datasetId       String
+  dataset         TrainingDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  version         Int
+  contentHash     String
+  consentRecord   String
+  samplesJson     String
+  sampleCount     Int
+  trainCount      Int
+  validationCount Int
+  testCount       Int
+  redactedSamples Int             @default(0)
+  jobs            TrainingJob[]
+  createdAt       DateTime        @default(now())
+  @@unique([datasetId, version])
+  @@unique([datasetId, contentHash])
+  @@index([datasetId, createdAt])
+}
+
+model TrainingJob {
+  id                String                @id @default(cuid())
+  datasetVersionId  String
+  datasetVersion    TrainingDatasetVersion @relation(fields: [datasetVersionId], references: [id], onDelete: Cascade)
+  agentId           String
+  agent             Agent                 @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  baseModel         String
+  candidateTag      String                @unique
+  status            String                @default("queued")
+  configJson        String
+  preflightJson     String?
+  logsJson          String                @default("[]")
+  error             String?
+  attempts          Int                   @default(0)
+  pid               Int?
+  candidate         ModelCandidate?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  startedAt         DateTime?
+  completedAt       DateTime?
+  @@index([datasetVersionId, createdAt])
+  @@index([agentId, status])
+  @@index([status, updatedAt])
+}
+
+model ModelCandidate {
+  id                  String        @id @default(cuid())
+  jobId               String        @unique
+  job                 TrainingJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  agentId             String
+  agent               Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  baseModel           String
+  baseModelDigest     String?
+  candidateTag        String        @unique
+  artifactPath        String
+  artifactSha256      String
+  modelfilePath       String?
+  modelfileSha256     String?
+  status              String        @default("ready")
+  reviewStatus        String        @default("pending")
+  reviewReason        String?
+  reviewAt            DateTime?
+  reviewByUserId      String?
+  evaluationStatus    String        @default("pending")
+  evaluationKey       String?
+  evaluationJson      String?
+  metricsJson         String        @default("{}")
+  publishedVersionId  String?       @unique
+  publishedVersion    AgentVersion? @relation(fields: [publishedVersionId], references: [id], onDelete: SetNull)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  evaluatedAt         DateTime?
+  @@index([agentId, createdAt])
+  @@index([status, evaluationStatus])
+}
+
+model AuthSession {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  @@index([userId, expiresAt])
+  @@index([expiresAt, revokedAt])
+}
+
+model WorkspaceMembership {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        String
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  @@unique([workspaceId, userId])
+  @@index([userId, revokedAt])
+}
+
+model UserEntitlement {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  planCode        String
+  allowedModesJson String
+  status          String    @default("active")
+  startsAt        DateTime
+  endsAt          DateTime?
+  source          String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  @@index([userId, status, endsAt])
+  @@index([workspaceId, status])
+}
+
+model ConsentRecord {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User      @relation("ConsentSubject", fields: [userId], references: [id], onDelete: Cascade)
+  grantedByUserId String?
+  grantedByUser   User?     @relation("ConsentGrantor", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  subjectType     String
+  subjectId       String
+  purpose         String
+  mode            String    @default("general")
+  scopeJson       String    @default("{}")
+  evidenceJson    String    @default("{}")
+  grantedAt       DateTime
+  revokedAt       DateTime?
+  sourceItems     SourceItem[]
+  careContacts    CareContact[]
+  avatarProfiles  AvatarProfile[]
+  speechArtifacts SpeechArtifact[]
+  createdAt       DateTime  @default(now())
+  @@index([workspaceId, subjectType, subjectId, purpose])
+  @@index([userId, mode, purpose, revokedAt])
+  @@index([grantedByUserId])
+}
+
+model ChannelConnection {
+  id                 String    @id @default(cuid())
+  workspaceId        String
+  workspace          Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  mode               String    @default("general")
+  provider           String
+  officialAppId      String?
+  configJson         String    @default("{}")
+  credentialRef      String?
+  permissionsJson    String    @default("[]")
+  automationPolicyJson String  @default("{\"enabled\":false}")
+  status             String    @default("unknown")
+  lastError          String?
+  lastCheckedAt      DateTime?
+  sourceItems        SourceItem[]
+  outboxMessages     OutboxMessage[]
+  channelBindings    ChannelBinding[]
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  @@unique([workspaceId, mode, provider, officialAppId])
+  @@index([workspaceId, mode, status])
+}
+
+/// 渠道身份绑定：外部平台 openid/unionid → 内部用户
+/// webhook 收到 inbound 消息时，通过此表找到内部用户，再创建 session + run
+model ChannelBinding {
+  id                   String    @id @default(cuid())
+  channelConnectionId  String
+  channelConnection    ChannelConnection @relation(fields: [channelConnectionId], references: [id], onDelete: Cascade)
+  externalOpenId       String    /// QQ openid / 微信 openid / 企微 userid
+  externalUnionId      String?   /// 微信 unionid（可选）
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeSessionId      String?   /// 最近使用的 session（复用而非新建）
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  @@unique([channelConnectionId, externalOpenId])
+  @@index([userId])
+}
+
+model AuditRecord {
+  id          String     @id @default(cuid())
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  actorUserId String?
+  actorUser   User?      @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actor       String
+  action      String
+  mode        String     @default("general")
+  targetType  String
+  targetId    String
+  requestId   String?
+  payloadJson String     @default("{}")
+  createdAt   DateTime   @default(now())
+  @@index([workspaceId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([targetType, targetId, createdAt])
+}
+
+model SourceItem {
+  id              String            @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connectionId    String?
+  connection      ChannelConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+  consentRecordId String?
+  consentRecord   ConsentRecord?    @relation(fields: [consentRecordId], references: [id], onDelete: SetNull)
+  mode            String            @default("general")
+  kind            String
+  provider        String
+  externalId      String?
+  contentHash     String
+  sender          String?
+  recipientsJson  String            @default("[]")
+  subject         String?
+  content         String
+  metadataJson    String            @default("{}")
+  receivedAt      DateTime
+  drafts          ReplyDraft[]
+  tasks           Task[]
+  assessments     TaskAssessment[]
+  createdAt       DateTime          @default(now())
+  @@unique([workspaceId, provider, externalId])
+  @@unique([userId, mode, contentHash])
+  @@index([userId, mode, receivedAt])
+  @@index([connectionId])
+  @@index([consentRecordId])
+}
+
+model StyleProfileVersion {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode        String       @default("general")
+  version     Int
+  status      String       @default("draft")
+  sampleIdsJson String     @default("[]")
+  sourceHash  String
+  rulesJson   String       @default("{}")
+  runs        Run[]
+  drafts      ReplyDraft[]
+  avatarProfiles AvatarProfile[]
+  createdAt   DateTime     @default(now())
+  @@unique([userId, mode, version])
+  @@index([userId, mode, status])
+}
+
+model ReplyDraft {
+  id                   String              @id @default(cuid())
+  userId               String
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceItemId         String
+  sourceItem           SourceItem          @relation(fields: [sourceItemId], references: [id], onDelete: Cascade)
+  runId                String?
+  run                  Run?                @relation(fields: [runId], references: [id], onDelete: SetNull)
+  styleProfileVersionId String?
+  styleProfileVersion  StyleProfileVersion? @relation(fields: [styleProfileVersionId], references: [id], onDelete: SetNull)
+  mode                 String              @default("general")
+  recipient            String
+  summary              String              @default("")
+  status               String              @default("draft")
+  currentRevision      Int                 @default(0)
+  revisions            ReplyDraftRevision[]
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  @@index([userId, mode, updatedAt])
+  @@index([sourceItemId, status])
+  @@index([runId])
+  @@index([styleProfileVersionId])
+}
+
+model ReplyDraftRevision {
+  id                 String               @id @default(cuid())
+  draftId            String
+  draft              ReplyDraft           @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  revision           Int
+  body               String
+  evidenceJson       String               @default("[]")
+  actor              String
+  contentHash        String
+  approvals          Approval[]
+  outboxMessages     OutboxMessage[]
+  improvementEvidence ImprovementEvidence[]
+  createdAt          DateTime             @default(now())
+  @@unique([draftId, revision])
+  @@index([contentHash])
+}
+
+model TaskAssessment {
+  id           String     @id @default(cuid())
+  taskId       String
+  task         Task       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  sourceItemId String?
+  sourceItem   SourceItem? @relation(fields: [sourceItemId], references: [id], onDelete: SetNull)
+  mode         String     @default("general")
+  version      Int
+  importance   Int
+  deadline     Int
+  risk         Int
+  relationship Int
+  manualOffset Int        @default(0)
+  totalScore   Int
+  formulaVersion String
+  reasonsJson  String     @default("{}")
+  evidenceJson String     @default("[]")
+  actor        String
+  createdAt    DateTime   @default(now())
+  @@unique([taskId, version])
+  @@index([taskId, createdAt])
+  @@index([sourceItemId])
+}
+
+model MemoryVersion {
+  id                  String           @id @default(cuid())
+  memoryId            String
+  memory              MemoryItem       @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  version             Int
+  kind                String
+  content             String
+  emotion             String?
+  confidence          Float?
+  actor               String
+  status              String           @default("proposed")
+  runId               String?
+  run                 Run?             @relation(fields: [runId], references: [id], onDelete: SetNull)
+  supersedesVersionId String?
+  supersedesVersion   MemoryVersion?   @relation("MemorySupersession", fields: [supersedesVersionId], references: [id], onDelete: SetNull)
+  supersededBy        MemoryVersion[]  @relation("MemorySupersession")
+  evidence            MemoryEvidence[]
+  improvementEvidence ImprovementEvidence[]
+  createdAt           DateTime         @default(now())
+  @@unique([memoryId, version])
+  @@index([memoryId, status, version])
+  @@index([runId])
+  @@index([supersedesVersionId])
+}
+
+model MemoryEvidence {
+  id              String        @id @default(cuid())
+  memoryVersionId String
+  memoryVersion   MemoryVersion @relation(fields: [memoryVersionId], references: [id], onDelete: Cascade)
+  messageId       String
+  message         Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode            String        @default("general")
+  excerpt         String?
+  createdAt       DateTime      @default(now())
+  @@unique([memoryVersionId, messageId])
+  @@index([messageId, userId, mode])
+  @@index([userId, mode, createdAt])
+}
+
+model RelationshipSuggestion {
+  id                 String    @id @default(cuid())
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode               String    @default("general")
+  context            String
+  memoryVersionIdsJson String
+  optionsJson        String
+  reasonsJson        String
+  status             String    @default("shown")
+  chosenOptionIndex  Int?
+  editedText         String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  resolvedAt         DateTime?
+  @@index([userId, mode, status, createdAt])
+}
+
+model CareProfile {
+  id            String           @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  elderUserId   String
+  elderUser     User             @relation("CareElder", fields: [elderUserId], references: [id], onDelete: Cascade)
+  mode          String           @default("general")
+  displayName   String
+  timezone      String           @default("Asia/Shanghai")
+  status        String           @default("active")
+  policyVersion Int              @default(1)
+  policyJson    String           @default("{}")
+  memberships   CareMembership[]
+  contacts      CareContact[]
+  avatarProfiles AvatarProfile[]
+  speechArtifacts SpeechArtifact[]
+  incidents     Incident[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  @@unique([workspaceId, elderUserId, mode])
+  @@index([workspaceId, status])
+}
+
+model CareMembership {
+  id            String      @id @default(cuid())
+  careProfileId String
+  careProfile   CareProfile @relation(fields: [careProfileId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role          String
+  createdAt     DateTime    @default(now())
+  revokedAt     DateTime?
+  @@unique([careProfileId, userId])
+  @@index([userId, revokedAt])
+}
+
+model CareContact {
+  id                 String        @id @default(cuid())
+  careProfileId      String
+  careProfile        CareProfile   @relation(fields: [careProfileId], references: [id], onDelete: Cascade)
+  userId             String?
+  user               User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  consentRecordId    String?
+  consentRecord      ConsentRecord? @relation(fields: [consentRecordId], references: [id], onDelete: SetNull)
+  name               String
+  channel            String
+  destination        String
+  priority           Int
+  authorizationStatus String       @default("pending")
+  channelStatus      String        @default("unknown")
+  verifiedAt         DateTime?
+  enabled            Boolean       @default(true)
+  outboxMessages     OutboxMessage[]
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  @@unique([careProfileId, channel, destination])
+  @@index([careProfileId, enabled, priority])
+  @@index([userId])
+  @@index([consentRecordId])
+}
+
+model AvatarProfile {
+  id                   String              @id @default(cuid())
+  careProfileId        String
+  careProfile          CareProfile         @relation(fields: [careProfileId], references: [id], onDelete: Cascade)
+  ownerUserId          String
+  ownerUser            User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  styleProfileVersionId String?
+  styleProfileVersion  StyleProfileVersion? @relation(fields: [styleProfileVersionId], references: [id], onDelete: SetNull)
+  consentRecordId      String?
+  consentRecord        ConsentRecord?      @relation(fields: [consentRecordId], references: [id], onDelete: SetNull)
+  voiceVersion         String?
+  voiceModel           String?
+  referenceAudioHash   String?
+  disclosureText       String
+  status               String              @default("pending")
+  speechArtifacts      SpeechArtifact[]
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  revokedAt            DateTime?
+  @@index([careProfileId, status])
+  @@index([ownerUserId])
+  @@index([styleProfileVersionId])
+  @@index([consentRecordId])
+}
+
+model SpeechArtifact {
+  id              String         @id @default(cuid())
+  careProfileId   String
+  careProfile     CareProfile    @relation(fields: [careProfileId], references: [id], onDelete: Cascade)
+  avatarProfileId String?
+  avatarProfile   AvatarProfile? @relation(fields: [avatarProfileId], references: [id], onDelete: SetNull)
+  runId           String?
+  run             Run?           @relation(fields: [runId], references: [id], onDelete: SetNull)
+  consentRecordId String?
+  consentRecord   ConsentRecord? @relation(fields: [consentRecordId], references: [id], onDelete: SetNull)
+  kind            String
+  status          String         @default("queued")
+  audioHash       String?
+  transcript      String?
+  model           String?
+  device          String?
+  mimeType        String?
+  storagePath     String?
+  sizeBytes       Int?
+  durationMs      Int?
+  latencyMs       Int?
+  error           String?
+  retentionUntil  DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  @@index([careProfileId, createdAt])
+  @@index([status, updatedAt])
+  @@index([avatarProfileId])
+  @@index([runId])
+  @@index([consentRecordId])
+  @@index([retentionUntil, deletedAt])
+}
+
+model Incident {
+  id              String               @id @default(cuid())
+  careProfileId   String
+  careProfile     CareProfile          @relation(fields: [careProfileId], references: [id], onDelete: Cascade)
+  sourceRunId     String?
+  sourceRun       Run?                 @relation(fields: [sourceRunId], references: [id], onDelete: SetNull)
+  sourceMessageId String?
+  sourceMessage   Message?             @relation(fields: [sourceMessageId], references: [id], onDelete: SetNull)
+  mode            String               @default("general")
+  kind            String
+  state           String               @default("detected")
+  summary         String
+  evidenceJson    String               @default("{}")
+  policyVersion   Int                  @default(1)
+  stateVersion    Int                  @default(1)
+  nextActionAt    DateTime?
+  retryCount      Int                  @default(0)
+  contactCursor   Int                  @default(0)
+  dedupeKey       String?
+  detectedAt      DateTime             @default(now())
+  acknowledgedAt  DateTime?
+  resolvedAt      DateTime?
+  transitions     IncidentTransition[]
+  outboxMessages  OutboxMessage[]
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  @@unique([careProfileId, dedupeKey])
+  @@index([careProfileId, state, detectedAt])
+  @@index([state, nextActionAt])
+  @@index([sourceRunId])
+  @@index([sourceMessageId])
+}
+
+model IncidentTransition {
+  id                 String              @id @default(cuid())
+  incidentId         String
+  incident           Incident            @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  fromState          String?
+  toState            String
+  stateVersion       Int
+  reason             String
+  actor              String
+  evidenceJson       String              @default("{}")
+  nextActionAt       DateTime?
+  improvementEvidence ImprovementEvidence[]
+  createdAt          DateTime            @default(now())
+  @@unique([incidentId, stateVersion])
+  @@index([incidentId, createdAt])
+}
+
+model OutboxMessage {
+  id              String             @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode            String             @default("general")
+  draftRevisionId String?
+  draftRevision   ReplyDraftRevision? @relation(fields: [draftRevisionId], references: [id], onDelete: SetNull)
+  incidentId      String?
+  incident        Incident?          @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  careContactId   String?
+  careContact     CareContact?       @relation(fields: [careContactId], references: [id], onDelete: SetNull)
+  connectionId    String?
+  connection      ChannelConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+  recipient       String
+  content         String
+  contentHash     String
+  idempotencyKey  String
+  status          String             @default("queued")
+  retryCount      Int                @default(0)
+  notBeforeAt     DateTime?
+  nextAttemptAt   DateTime?
+  leaseOwner      String?
+  leaseExpiresAt  DateTime?
+  policyVersion   String?
+  lastError       String?
+  attempts        OutboxAttempt[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  sentAt          DateTime?
+  cancelledAt     DateTime?
+  @@unique([workspaceId, idempotencyKey])
+  @@index([status, nextAttemptAt])
+  @@index([leaseExpiresAt, status])
+  @@index([workspaceId, mode, createdAt])
+  @@index([draftRevisionId])
+  @@index([incidentId])
+  @@index([careContactId])
+  @@index([connectionId])
+}
+
+model OutboxAttempt {
+  id                 String              @id @default(cuid())
+  outboxMessageId    String
+  outboxMessage      OutboxMessage       @relation(fields: [outboxMessageId], references: [id], onDelete: Cascade)
+  attemptNo          Int
+  status             String
+  requestedAt        DateTime
+  respondedAt        DateTime?
+  providerMessageId  String?
+  responseJson       String?
+  errorClass         String?
+  latencyMs          Int?
+  improvementEvidence ImprovementEvidence[]
+  createdAt          DateTime            @default(now())
+  @@unique([outboxMessageId, attemptNo])
+  @@index([outboxMessageId, createdAt])
+  @@index([providerMessageId])
+}
+
+model QualitySignal {
+  id          String             @id @default(cuid())
+  workspaceId String
+  workspace   Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  mode        String             @default("general")
+  type        String
+  sourceType  String
+  sourceId    String
+  dedupeKey   String
+  windowStart DateTime
+  windowEnd   DateTime
+  status      String             @default("open")
+  payloadJson String             @default("{}")
+  cycles      ImprovementCycle[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  @@unique([workspaceId, dedupeKey])
+  @@index([workspaceId, mode, status, createdAt])
+  @@index([sourceType, sourceId])
+  @@index([windowStart, windowEnd])
+}
+
+model ImprovementCycle {
+  id                     String          @id @default(cuid())
+  workspaceId            String
+  workspace              Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  qualitySignalId        String?
+  qualitySignal          QualitySignal?  @relation(fields: [qualitySignalId], references: [id], onDelete: SetNull)
+  mode                   String          @default("general")
+  goal                   String
+  phase                  String          @default("plan")
+  baselineJson           String          @default("{}")
+  targetJson             String          @default("{}")
+  baselineSkillVersionId String?
+  baselineSkillVersion   SkillVersion?   @relation("BaselineSkillVersion", fields: [baselineSkillVersionId], references: [id], onDelete: SetNull)
+  candidateSkillVersionId String?
+  candidateSkillVersion  SkillVersion?   @relation("CandidateSkillVersion", fields: [candidateSkillVersionId], references: [id], onDelete: SetNull)
+  decision               String?
+  status                 String          @default("active")
+  evidence               ImprovementEvidence[]
+  events                 ImprovementEvent[]
+  humanReviews           HumanReview[]
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  completedAt            DateTime?
+  @@index([workspaceId, mode, status, updatedAt])
+  @@index([qualitySignalId])
+  @@index([baselineSkillVersionId])
+  @@index([candidateSkillVersionId])
+}
+
+model HumanReview {
+  id                 String               @id @default(cuid())
+  cycleId            String
+  cycle              ImprovementCycle     @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  reviewerId         String?
+  reviewer           User?                @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
+  rubricVersion      String
+  sampleSize         Int
+  conclusion         String
+  comments           String
+  improvementEvidence ImprovementEvidence[]
+  createdAt          DateTime             @default(now())
+  @@index([cycleId, createdAt])
+  @@index([reviewerId])
+}
+
+model ImprovementEvidence {
+  id                   String              @id @default(cuid())
+  cycleId              String
+  cycle                ImprovementCycle    @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  sourceType           String
+  sourceId             String
+  runId                String?
+  run                  Run?                @relation(fields: [runId], references: [id], onDelete: Cascade)
+  feedbackId           String?
+  feedback             Feedback?           @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  draftRevisionId      String?
+  draftRevision        ReplyDraftRevision? @relation(fields: [draftRevisionId], references: [id], onDelete: Cascade)
+  memoryVersionId      String?
+  memoryVersion        MemoryVersion?      @relation(fields: [memoryVersionId], references: [id], onDelete: Cascade)
+  incidentTransitionId String?
+  incidentTransition   IncidentTransition? @relation(fields: [incidentTransitionId], references: [id], onDelete: Cascade)
+  outboxAttemptId      String?
+  outboxAttempt        OutboxAttempt?      @relation(fields: [outboxAttemptId], references: [id], onDelete: Cascade)
+  evaluationId         String?
+  evaluation           SkillEvaluation?    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  humanReviewId        String?
+  humanReview          HumanReview?        @relation(fields: [humanReviewId], references: [id], onDelete: Cascade)
+  createdAt            DateTime            @default(now())
+  @@unique([cycleId, sourceType, sourceId])
+  @@index([runId])
+  @@index([feedbackId])
+  @@index([draftRevisionId])
+  @@index([memoryVersionId])
+  @@index([incidentTransitionId])
+  @@index([outboxAttemptId])
+  @@index([evaluationId])
+  @@index([humanReviewId])
+}
+
+model ImprovementEvent {
+  id          String           @id @default(cuid())
+  cycleId     String
+  cycle       ImprovementCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  fromPhase   String?
+  toPhase     String
+  reason      String
+  actor       String
+  actorUserId String?
+  actorUser   User?            @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  createdAt   DateTime         @default(now())
+  @@index([cycleId, createdAt])
+  @@index([actorUserId])
+}
+
+model McpConnection {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  name          String
+  baseUrl       String
+  apiKey        String?
+  status        String    @default("unknown")
+  latencyMs     Int?
+  lastError     String?
+  lastCheckedAt DateTime?
+  enabledToolsJson String   @default("[]")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  @@index([workspaceId])
+}

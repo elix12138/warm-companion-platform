@@ -1,0 +1,42 @@
+[Unit]
+Description=Warm Companion Platform API
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=warm
+Group=warm
+WorkingDirectory=/srv/warm
+
+Environment=NODE_ENV=production
+Environment=DEPLOYMENT_ENV=public
+Environment=PORT=3001
+EnvironmentFile=/etc/warm/warm.env
+
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+KillSignal=SIGTERM
+
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=warm
+StateDirectoryMode=0750
+ReadWritePaths=/var/lib/warm /srv/warm/.warm
+LockPersonality=true
+RestrictRealtime=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=warm-api
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

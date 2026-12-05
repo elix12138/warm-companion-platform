@@ -1,0 +1,7 @@
+# TTS：严格使用 Python 3.10.x。CUDA torch/torchaudio 必须使用匹配的构建。
+# 仅在部署阶段手动安装；worker 与 preflight 永不自动安装或下载模型。
+torch>=2.1,<3
+torchaudio>=2.1,<3
+cosyvoice @ git+https://github.com/FunAudioLLM/CosyVoice.git@main
+
+# model 必须指向本地 CosyVoice 0.5B 目录，并使用 referenceText + 16 kHz 参考音频 zero-shot。

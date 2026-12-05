@@ -1,0 +1,15 @@
+# Python 3.10-3.13。worker 契约测试只使用标准库，无需安装本文件。
+# 真实训练前按需手动安装；worker 永不自动安装依赖或联网下载模型。
+# CUDA 版 torch 的安装源应按本机 CUDA 环境选择，不要盲目执行全量安装。
+torch==2.5.1
+transformers==4.46.3
+peft==0.13.2
+trl==0.12.2
+datasets==3.1.0
+accelerate==1.1.1
+bitsandbytes==0.44.1
+
+# 还需准备本地 Hugging Face 基模型和 llama.cpp convert_hf_to_gguf.py：
+# - 绝对模型目录可直接作为 baseModel；Ollama 标签需用 TRAINING_BASE_MODEL_ROOT 映射到本地目录。
+# - TRAINING_LLAMA_CPP_CONVERTER 必须指向本地 convert_hf_to_gguf.py。
+# 强制离线，缺少任何组件、CUDA GPU/显存/磁盘不足均会 blocked/failed，不会伪造成功。

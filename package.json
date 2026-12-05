@@ -1,0 +1,35 @@
+{
+  "name": "warm-companion-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "工程化通用 Agent 平台与温暖陪伴垂直应用",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run build:packages && concurrently -n api,web -c yellow,cyan \"npm run dev -w @warm/api\" \"npm run dev -w @warm/web\"",
+    "build:packages": "npm run build -w @warm/contracts && npm run build -w @warm/agent-core && npm run build -w @warm/database",
+    "build": "npm run build:packages && npm run build -w @warm/api && npm run build -w @warm/web",
+    "test": "npm run test -w @warm/agent-core && npm run test -w @warm/database && npm run test -w @warm/api",
+    "lint": "eslint .",
+    "db:generate": "npm run db:generate -w @warm/database",
+    "db:migrate": "npm run db:migrate -w @warm/database",
+    "db:seed": "npm run db:seed -w @warm/database",
+    "bootstrap:production": "npm run bootstrap:production -w @warm/api",
+    "start": "npm run start -w @warm/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.2.0",
+    "eslint": "^9.39.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.46.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

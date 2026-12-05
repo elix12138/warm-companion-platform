@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+.env
+packages/database/prisma/*.db
+packages/database/prisma/*.db-journal
+coverage/
+playwright-report/
+test-results/
+.warm/
+__pycache__/
+*.py[cod]
