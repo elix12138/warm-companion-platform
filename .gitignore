@@ -11,3 +11,5 @@ test-results/
 .warm/
 __pycache__/
 *.py[cod]
+debug.log
+*.log
