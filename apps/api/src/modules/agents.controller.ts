@@ -30,7 +30,27 @@ export class AgentsController {
 
   @Public()
   @Get("health")
-  health() { return { status: "ok" }; }
+  async health() {
+    const checks: Record<string, "ok" | "fail"> = {};
+    try {
+      await this.repository.prisma.$queryRaw`SELECT 1`;
+      checks.db = "ok";
+    } catch {
+      checks.db = "fail";
+    }
+    try {
+      const ollamaUrl = process.env.OLLAMA_BASE_URL ?? "http://127.0.0.1:11434";
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(new URL("/api/tags", ollamaUrl), { signal: controller.signal });
+      clearTimeout(timer);
+      checks.ollama = res.ok ? "ok" : "fail";
+    } catch {
+      checks.ollama = "fail";
+    }
+    const allOk = Object.values(checks).every((v) => v === "ok");
+    return { status: allOk ? "ok" : "degraded", checks };
+  }
 
   @Get("health/details")
   healthDetails(@CurrentUser() user: AuthenticatedUser) { return this.connections.health(user); }

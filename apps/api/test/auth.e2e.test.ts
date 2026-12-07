@@ -68,7 +68,9 @@ describe.sequential("真实 Prisma 认证与安全入口", () => {
 
   it("公开存活探针无需凭证，详细模型健康仍受认证保护", async () => {
     const response = await http().get("/api/health").expect(200);
-    expect(response.body).toEqual({ status: "ok" });
+    expect(response.body.checks.db).toBe("ok");
+    expect(["ok", "fail"]).toContain(response.body.checks.ollama);
+    expect(["ok", "degraded"]).toContain(response.body.status);
     await http().get("/api/health/details").expect(401);
   });
 
