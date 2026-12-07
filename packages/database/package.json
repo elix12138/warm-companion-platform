@@ -11,6 +11,7 @@
     "test": "vitest run",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
+    "db:migrate:postgres": "prisma migrate deploy --migrations-path prisma/migrations-postgres",
     "db:seed": "tsx prisma/seed.ts"
   },
   "dependencies": {

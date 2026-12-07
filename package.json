@@ -16,6 +16,7 @@
     "lint": "eslint .",
     "db:generate": "npm run db:generate -w @warm/database",
     "db:migrate": "npm run db:migrate -w @warm/database",
+    "db:migrate:postgres": "npm run db:migrate:postgres -w @warm/database",
     "db:seed": "npm run db:seed -w @warm/database",
     "bootstrap:production": "npm run bootstrap:production -w @warm/api",
     "start": "npm run start -w @warm/api"

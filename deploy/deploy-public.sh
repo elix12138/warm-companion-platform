@@ -5,6 +5,10 @@ umask 077
 DOMAIN=""
 EMAIL=""
 CONFIRM_FIREWALL=0
+DB_ENGINE="sqlite"
+DB_NAME="warm"
+DB_USER="warm"
+DB_PASSWORD=""
 PROJECT_ROOT="/srv/warm"
 ENV_FILE="/etc/warm/warm.env"
 DB_PATH="/var/lib/warm/warm.db"
@@ -15,7 +19,13 @@ usage() {
   sudo bash /srv/warm/deploy/deploy-public.sh \
     --domain warm.example.com \
     --email ops@example.com \
-    --confirm-firewall
+    --confirm-firewall \
+    [--db sqlite|postgresql] [--db-name warm] [--db-user warm] [--db-password <强密码>]
+
+数据库说明：
+  - 默认 --db sqlite，数据文件位于 /var/lib/warm/warm.db。
+  - --db postgresql 时必须提供 --db-password；脚本会自动安装 postgresql、创建用户和数据库。
+    DATABASE_URL 写入 /etc/warm/warm.env，使用 127.0.0.1:5432 本地连接。
 
 前置条件：
   - Debian/Ubuntu，systemd 正常运行，项目完整复制到 /srv/warm。
@@ -43,10 +53,19 @@ while [[ $# -gt 0 ]]; do
     --domain) DOMAIN="${2:-}"; shift 2 ;;
     --email) EMAIL="${2:-}"; shift 2 ;;
     --confirm-firewall) CONFIRM_FIREWALL=1; shift ;;
+    --db) DB_ENGINE="${2:-}"; shift 2 ;;
+    --db-name) DB_NAME="${2:-}"; shift 2 ;;
+    --db-user) DB_USER="${2:-}"; shift 2 ;;
+    --db-password) DB_PASSWORD="${2:-}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) die "未知参数：$1" ;;
   esac
 done
+
+[[ "$DB_ENGINE" == "sqlite" || "$DB_ENGINE" == "postgresql" ]] || die "--db 只支持 sqlite 或 postgresql。"
+if [[ "$DB_ENGINE" == "postgresql" ]]; then
+  [[ -n "$DB_PASSWORD" ]] || die "--db postgresql 时必须提供 --db-password。"
+fi
 
 [[ -n "$DOMAIN" && -n "$EMAIL" ]] || { usage; exit 1; }
 DOMAIN="${DOMAIN,,}"
@@ -80,7 +99,11 @@ getent ahosts "$DOMAIN" >/dev/null 2>&1 || die "域名尚未解析，请先配�
 log "安装或确认系统依赖"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y nginx certbot curl sqlite3
+if [[ "$DB_ENGINE" == "postgresql" ]]; then
+  apt-get install -y nginx certbot curl postgresql postgresql-client
+else
+  apt-get install -y nginx certbot curl sqlite3
+fi
 command -v ollama >/dev/null 2>&1 || die "未安装 Ollama；请先安装并启动 Ollama。"
 curl --fail --silent --show-error --max-time 10 http://127.0.0.1:11434/api/tags >/dev/null \
   || die "本机 Ollama 不可访问；请先启动服务并拉取生产模型。"
@@ -118,6 +141,19 @@ set_env WARM_MODEL_NAME qwen2.5:7b
 set_env OLLAMA_BASE_URL http://127.0.0.1:11434
 set_env ALLOW_TEST_USER_HEADERS false
 set_env ALLOW_LOCAL_DEMO_USER false
+
+if [[ "$DB_ENGINE" == "postgresql" ]]; then
+  log "初始化 PostgreSQL 数据库和用户"
+  systemctl enable --now postgresql
+  su - postgres -c "psql -tc \"SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'\"" | grep -q 1 \
+    || su - postgres -c "psql -c \"CREATE USER ${DB_USER} WITH PASSWORD '${DB_PASSWORD}' CREATEDB;\""
+  su - postgres -c "psql -tc \"SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'\"" | grep -q 1 \
+    || su - postgres -c "psql -c \"CREATE DATABASE ${DB_NAME} OWNER ${DB_USER};\""
+  PG_URL="postgresql://${DB_USER}:${DB_PASSWORD}@127.0.0.1:5432/${DB_NAME}?schema=public"
+  set_env DATABASE_URL "$PG_URL"
+else
+  set_env DATABASE_URL "file:${DB_PATH}"
+fi
 chown root:warm "$ENV_FILE"
 chmod 0640 "$ENV_FILE"
 
@@ -134,14 +170,23 @@ as_warm npm ci
 as_warm npm run build
 as_warm npm run db:generate
 
-if [[ -f "$DB_PATH" ]]; then
+if [[ "$DB_ENGINE" == "sqlite" && -f "$DB_PATH" ]]; then
   BACKUP_PATH="/var/lib/warm/backups/warm-$(date -u +%Y%m%dT%H%M%SZ).db"
   log "迁移前使用 SQLite 一致性备份：$BACKUP_PATH"
   as_warm sqlite3 "$DB_PATH" ".backup '$BACKUP_PATH'"
+elif [[ "$DB_ENGINE" == "postgresql" ]]; then
+  BACKUP_PATH="/var/lib/warm/backups/warm-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+  log "迁移前使用 pg_dump 备份：$BACKUP_PATH"
+  PGPASSWORD="$DB_PASSWORD" as_warm pg_dump --host 127.0.0.1 --username "$DB_USER" "$DB_NAME" | gzip > "$BACKUP_PATH" \
+    || log "警告：pg_dump 失败（可能是首次部署无数据），继续执行迁移。"
 fi
 
 log "执行数据库迁移"
-as_warm npm run db:migrate
+if [[ "$DB_ENGINE" == "postgresql" ]]; then
+  as_warm npm run db:migrate:postgres
+else
+  as_warm npm run db:migrate
+fi
 
 log "幂等初始化生产工作区，不运行演示 seed"
 as_warm npm run bootstrap:production
