@@ -295,6 +295,16 @@ cat > /etc/cron.d/warm-backup <<'EOF'
 EOF
 chmod 0644 /etc/cron.d/warm-backup
 
+log "配置 journald 日志轮转（防止 journal 无限增长跑满磁盘）"
+# 只写入未设置的字段，不覆盖用户已有配置
+if ! grep -q "^SystemMaxUse=" /etc/systemd/journald.conf 2>/dev/null; then
+  echo "SystemMaxUse=500M" >> /etc/systemd/journald.conf
+fi
+if ! grep -q "^MaxRetentionSec=" /etc/systemd/journald.conf 2>/dev/null; then
+  echo "MaxRetentionSec=7day" >> /etc/systemd/journald.conf
+fi
+systemctl restart systemd-journald
+
 log "执行公网 HTTPS 健康检查"
 curl --fail --silent --show-error --max-time 20 "https://${DOMAIN}/api/health" >/dev/null \
   || die "本机服务已启动，但公网 HTTPS 健康检查失败；请检查 DNS、防火墙和证书。"
