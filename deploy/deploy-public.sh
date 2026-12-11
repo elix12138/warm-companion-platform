@@ -287,6 +287,14 @@ if systemctl cat certbot.timer >/dev/null 2>&1; then
   systemctl enable --now certbot.timer
 fi
 
+log "配置每日 03:00 数据库备份 cron 任务"
+cat > /etc/cron.d/warm-backup <<'EOF'
+# warm-companion-platform 每日数据库备份
+# 每天 03:00 UTC 执行，保留 7 天每日备份 + 12 个月月度备份
+0 3 * * * root /srv/warm/deploy/backup.sh >> /var/log/warm-backup.log 2>&1
+EOF
+chmod 0644 /etc/cron.d/warm-backup
+
 log "执行公网 HTTPS 健康检查"
 curl --fail --silent --show-error --max-time 20 "https://${DOMAIN}/api/health" >/dev/null \
   || die "本机服务已启动，但公网 HTTPS 健康检查失败；请检查 DNS、防火墙和证书。"
